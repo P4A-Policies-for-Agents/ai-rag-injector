@@ -80,7 +80,7 @@ spec:
         textField:
           type: string
           title: Chunk Text Field
-          description: Retrievable index field holding the chunk's text. Read into the injected context block.
+          description: Retrievable index field holding the chunk's text. Read into the injected context block. Defaults to `text`.
           default: text
         apiKey:
           type: string
