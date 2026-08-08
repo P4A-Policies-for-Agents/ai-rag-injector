@@ -4,15 +4,7 @@ kind: Extension
 metadata:
   labels:
     title: AI RAG Injector (OpenAI-compatible embedder + Qdrant)
-    description: |
-      Gateway-side Retrieval-Augmented Generation. On the request leg the
-      policy embeds the caller's latest user turn with an OpenAI-compatible
-      embedder, retrieves the most relevant document chunks from a Qdrant
-      collection (OSS / self-hosted or Qdrant Cloud), and injects an
-      assembled context block into the outbound LLM request. The response
-      leg is never touched, so token streaming is unaffected. Supports
-      identity-aware retrieval, relevance gating, a token budget,
-      citations, and fail-open / fail-closed.
+    description: "Gateway-side RAG for LLM traffic. OpenAI-compatible embedder + Qdrant vector store. Embeds the latest user turn, retrieves relevant chunks, and injects a context block into the outbound LLM request — request leg only, so streaming is untouched."
     category: LLM
     metadata/interfaceScope: api,resource
     metadata/capabilities/assetTypes: llm
