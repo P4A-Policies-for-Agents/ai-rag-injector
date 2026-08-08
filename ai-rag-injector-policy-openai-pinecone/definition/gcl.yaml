@@ -1,0 +1,175 @@
+---
+apiVersion: gateway.mulesoft.com/v1alpha1
+kind: Extension
+metadata:
+  labels:
+    title: AI RAG Injector (OpenAI-compatible embedder + Pinecone)
+    description: |
+      Gateway-side Retrieval-Augmented Generation. On the request leg the
+      policy embeds the caller's latest user turn with an OpenAI-compatible
+      embedder, retrieves the most relevant document chunks from a Pinecone
+      serverless index, and injects an assembled context block into the
+      outbound LLM request. The response leg is never touched, so token
+      streaming is unaffected. Supports identity-aware retrieval, relevance
+      gating, a token budget, citations, and fail-open / fail-closed.
+    category: LLM
+    metadata/interfaceScope: api,resource
+    metadata/capabilities/assetTypes: llm
+spec:
+  extends:
+    - name: extension-definition
+      namespace: default
+  properties:
+    namespace:
+      type: string
+      title: Retrieval Namespace
+      description: Logical partition sent as a `namespace` metadata filter clause so different namespaces never share retrieved documents. Documents must be ingested with a matching `namespace` metadata field.
+    embedder:
+      type: object
+      title: Embedder (OpenAI-compatible)
+      properties:
+        baseUrl:
+          type: string
+          format: service
+          title: Embeddings Base URL
+          description: OpenAI-compatible embeddings base URL (e.g. https://api.openai.com/v1, https://your-tei.example/v1, http://vllm:8000/v1). Do NOT include the /embeddings suffix — the policy appends it.
+          default: https://api.openai.com/v1
+        model:
+          type: string
+          title: Embedding Model
+          description: Model name passed in the request body (e.g. text-embedding-3-small). MUST match the model used to ingest the documents.
+          default: text-embedding-3-small
+        apiKey:
+          type: string
+          title: API Key
+          description: Optional API key for authenticated endpoints. Omit for unauthenticated self-hosted servers.
+          "@context":
+            "@characteristics":
+              - "security:sensitive"
+        authHeader:
+          type: string
+          title: Auth Header Name
+          description: Header for the API key. Authorization (default), api-key (Azure OpenAI), X-API-Key (some self-hosted).
+          default: Authorization
+        authScheme:
+          type: string
+          title: Auth Scheme
+          description: Prefix for the API key value. "Bearer" (default); empty for raw-key endpoints (e.g. Azure OpenAI uses raw key in api-key header).
+          default: Bearer
+        dimension:
+          type: integer
+          title: Vector Dimension
+          description: "Vector size. Sent to OpenAI as the `dimensions` request parameter; the response is validated to be exactly this size. MUST match the Pinecone index dimension and the ingestion embedding size. For self-hosted embedders (TEI / vLLM) and older models (`ada-002`), set the model's native size."
+          minimum: 1
+        timeoutMs:
+          type: integer
+          title: Embedder Timeout (ms)
+          default: 5000
+      required: [baseUrl, model, dimension]
+    vectordb:
+      type: object
+      title: Pinecone Vector DB
+      properties:
+        indexHost:
+          type: string
+          format: service
+          title: Pinecone Index Host
+          description: "Per-index host URL from the Pinecone console (e.g. https://my-index-abc123.svc.aped-4627-b74a.pinecone.io). The index MUST be created with metric=cosine; dotproduct and euclidean are incompatible with the default similarity threshold. Do NOT include /query — the policy appends it."
+        apiKey:
+          type: string
+          title: Pinecone API Key
+          description: Pinecone API key. Sent as the `Api-Key` header on every request.
+          "@context":
+            "@characteristics":
+              - "security:sensitive"
+        textField:
+          type: string
+          title: Chunk Text Field
+          description: Metadata field holding the chunk's retrievable text. Read into the injected context block.
+          default: text
+        timeoutMs:
+          type: integer
+          title: Pinecone Timeout (ms)
+          default: 5000
+      required: [indexHost, apiKey]
+    topK:
+      type: integer
+      title: Top K
+      description: Maximum number of chunks to retrieve from the vector store before gating.
+      default: 4
+      minimum: 1
+      maximum: 50
+    similarityThreshold:
+      type: number
+      title: Similarity Threshold
+      description: Per-chunk minimum cosine similarity (0..1). Chunks scoring below this are dropped. Set to 1.01 to disable retrieval entirely.
+      minimum: 0.0
+      maximum: 1.5
+      default: 0.75
+    minRelevance:
+      type: number
+      title: Minimum Relevance
+      description: Whole-set relevance gate. If the best surviving chunk scores below this, NOTHING is injected — prevents weak/irrelevant context from polluting the prompt. Set to 0 to disable.
+      minimum: 0.0
+      maximum: 1.5
+      default: 0.0
+    maxContextTokens:
+      type: integer
+      title: Max Context Tokens
+      description: Approximate token budget for the injected context block (estimated at ~4 chars/token). Whole chunks are included in rank order until the next would overflow. 0 = unlimited.
+      default: 0
+      minimum: 0
+    injectionMode:
+      type: string
+      title: Injection Mode
+      description: "How the context is woven into the request. system_prepend: prepend to the existing system prompt (default). system_message: insert a new dedicated system message. user_prepend: prepend to the last user turn. off: retrieve and score but do not mutate the body (diagnostic — emits X-RAG-* headers only)."
+      enum: [system_prepend, system_message, user_prepend, off]
+      default: system_prepend
+    contextTemplate:
+      type: string
+      title: Context Template
+      description: "Template for the injected block. `{context}` is replaced with the numbered chunks; `{citations}` with the sources list (when citations are on). Leave empty for the built-in default."
+    citations:
+      type: boolean
+      title: Emit Citations
+      description: Append a `Sources:` list to the injected block, built from each chunk's citation field.
+      default: false
+    citationField:
+      type: string
+      title: Citation Field
+      description: Metadata field used as the citation label (e.g. source, title, url). Falls back to the chunk id when absent.
+      default: source
+    metadataFilters:
+      type: array
+      title: Metadata Filters
+      description: Static (field, value) metadata filters applied to every retrieval (logical AND). Restricts retrieval to documents whose metadata matches all pairs.
+      items:
+        type: object
+        properties:
+          field:
+            type: string
+            title: Field
+            description: Metadata field name to match.
+          value:
+            type: string
+            title: Value
+            description: Exact value the field must equal.
+        required: [field, value]
+      default: []
+    identityFilterField:
+      type: string
+      title: Identity Filter Field
+      description: "When set, the authenticated caller's client_id (or principal) is added as a retrieval filter on this metadata field (e.g. tenant, owner) — identity-aware retrieval. If enabled but no caller identity is present, retrieval is SKIPPED (fail-safe: never widens a scoped search to the whole corpus). Requires an upstream authentication policy. Leave empty to disable."
+    promptExtractor:
+      type: string
+      title: Prompt Format
+      description: LLM wire format used to locate the latest user turn and the injection target.
+      enum: [openai, anthropic, cohere, mistral, bedrock, vertex]
+      default: openai
+    failureMode:
+      type: string
+      title: Failure Mode
+      description: "fail_open: on embedder/vector-store error, forward the request untouched (no context). fail_closed: reject with 503 and raise a policy violation."
+      enum: [fail_open, fail_closed]
+      default: fail_open
+  required: [namespace, embedder, vectordb]

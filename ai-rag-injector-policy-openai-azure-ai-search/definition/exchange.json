@@ -1,0 +1,8 @@
+{
+  "main": "metadata.yaml",
+  "groupId": "00000000-0000-0000-0000-000000000000",
+  "assetId": "ai-rag-injector-policy-openai-azure-ai-search",
+  "version": "1.0.0",
+  "name": "AI RAG Injector Policy (OpenAI + Azure AI Search)",
+  "description": "Gateway-side Retrieval-Augmented Generation for LLM traffic. OpenAI-compatible embedder + Azure AI Search vector store. Embeds the caller's latest user turn, retrieves relevant document chunks, and injects an assembled context block into the outbound LLM request — request leg only, so streaming is untouched."
+}

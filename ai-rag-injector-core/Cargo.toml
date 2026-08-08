@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Salesforce, Inc.
+[package]
+name = "ai_rag_injector_core"
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+# The driver reads and rewrites the request body, which needs the
+# experimental headers+body state, the stop-iteration lifecycle, and the
+# body-limit-check bypass. These features must match the variant crates.
+pdk = { workspace = true, features = [
+    "experimental",
+    "enable_stop_iteration",
+    "experimental_disable_body_limit_check",
+] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

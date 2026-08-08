@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Salesforce, Inc.
+#
+# Template playground config for the Qdrant RAG-injector variant.
+#
+# Two flavors:
+#   1. Local Qdrant Docker container (default, no auth) — usable as-is.
+#   2. Qdrant Cloud (real upstream) — uncomment the Cloud block and fill in
+#      the placeholders.
+#
+# Usage:
+#   cp api.example.yaml api.yaml
+#   $EDITOR api.yaml         # leave defaults for local, or switch to Cloud
+#   ./../init-qdrant.sh      # create + seed the collection (query-only policy)
+#   make run                 # the gitignored api.yaml is loaded by the gateway
+#
+# Prereqs (one-time):
+# - The RAG injector NEVER writes to the store — documents must be ingested
+#   out-of-band. `init-qdrant.sh` seeds a couple of sample chunks so the
+#   playground retrieves something. Point `collection` / `namespace` at data
+#   your own ingestion pipeline has populated for real use.
+# - Local: a Qdrant container reachable at http://qdrant:6333 from inside the
+#   gateway docker-compose network (the playground compose file starts one).
+# - Cloud: a Qdrant Cloud cluster with a collection of the same dimension as
+#   `embedder.dimension` and `Cosine` distance.
+
+apiVersion: gateway.mulesoft.com/v1alpha1
+kind: ApiInstance
+metadata:
+  name: llm-api
+spec:
+  address: http://0.0.0.0:8185
+  services:
+    upstream:
+      # Real OpenAI chat completions endpoint (or any OpenAI-compatible LLM).
+      address: https://api.openai.com
+      routes:
+        - config:
+            destinationPath: /
+  policies:
+    - policyRef:
+        name: ai-rag-injector-policy-openai-qdrant-v1-0-impl
+        namespace: default
+      config:
+        namespace: "local-dev"
+        embedder:
+          # OpenAI embeddings endpoint root. Helper appends `/embeddings`.
+          baseUrl: "https://api.openai.com/v1"
+          model: "text-embedding-3-small"
+          apiKey: "<your-openai-api-key>"
+          authHeader: "Authorization"
+          authScheme: "Bearer"
+          # Sent to OpenAI as `dimensions` and validated on response.
+          # MUST match the Qdrant collection vector size and the ingestion
+          # embedding size.
+          dimension: 1536
+          timeoutMs: 8000
+        vectordb:
+          # ----- Local Qdrant (default; no auth) -----
+          baseUrl: "http://qdrant:6333"
+          collection: "ai-rag-injector"
+          textField: "text"
+          timeoutMs: 8000
+          # ----- Qdrant Cloud (alternative) -----
+          # baseUrl: "https://<cluster-id>.<region>.aws.cloud.qdrant.io:6333"
+          # collection: "ai-rag-injector"
+          # apiKey: "<your-qdrant-cloud-api-key>"
+          # textField: "text"
+          # timeoutMs: 8000
+        topK: 4
+        similarityThreshold: 0.75
+        minRelevance: 0.0
+        maxContextTokens: 0
+        injectionMode: "system_prepend"
+        citations: true
+        citationField: "source"
+        # Static payload filters applied to every retrieval (logical AND).
+        metadataFilters: []
+        # Identity-aware retrieval: set to a payload field (e.g. "tenant") to
+        # scope retrieval to the authenticated caller's client_id/principal.
+        # Requires an upstream auth policy; leave empty to disable.
+        identityFilterField: ""
+        promptExtractor: "openai"
+        failureMode: "fail_open"

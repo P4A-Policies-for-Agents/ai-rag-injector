@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Salesforce, Inc.
+#
+# Template playground config for the Azure AI Search RAG-injector variant.
+#
+# Two flavors:
+#   1. Fully-mocked (default) — usable as-is. Azure AI Search has NO local
+#      emulator, so MockServer stands in for the embedder, the Azure Search
+#      REST surface, and the upstream LLM. The search mock is pre-seeded with
+#      two sample chunks in config/mockserver/init.json (no ingestion step).
+#   2. Real Azure AI Search + real OpenAI — uncomment the Cloud blocks and
+#      fill in the placeholders (endpoint + apiKey from the Azure portal, and
+#      a real OpenAI/Azure OpenAI key).
+#
+# Usage:
+#   cp api.example.yaml api.yaml
+#   $EDITOR api.yaml         # leave defaults for fully-mocked, or switch to Cloud
+#   make run                 # the gitignored api.yaml is loaded by the gateway
+#
+# Prereqs for real use (one-time):
+# - The RAG injector NEVER writes to the index — documents must be ingested
+#   out-of-band. Create an Azure AI Search index with a vector field (default
+#   `embedding`) of the same dimension as `embedder.dimension`, a text field
+#   (default `text`), a `namespace` field matching the policy `namespace`, and
+#   any fields you filter on. Push chunks with your own ingestion pipeline.
+# - The mock embedder always returns [0.1, 0.2, 0.3]; a real Azure vector
+#   field must match `embedder.dimension` (e.g. 1536 for text-embedding-3-small).
+
+apiVersion: gateway.mulesoft.com/v1alpha1
+kind: ApiInstance
+metadata:
+  name: llm-api
+spec:
+  address: http://0.0.0.0:8185
+  services:
+    upstream:
+      # ----- Fully-mocked (default): the MockServer LLM -----
+      address: http://mock-service:1080
+      # ----- Real OpenAI chat completions (alternative) -----
+      # address: https://api.openai.com
+      routes:
+        - config:
+            destinationPath: /
+  policies:
+    - policyRef:
+        name: ai-rag-injector-policy-openai-azure-ai-search-v1-0-impl
+        namespace: default
+      config:
+        namespace: "local-dev"
+        embedder:
+          # ----- Fully-mocked (default): the MockServer embeddings route.
+          # Helper appends `/embeddings`. -----
+          baseUrl: "http://mock-service:1080/v1"
+          model: "text-embedding-3-small"
+          apiKey: "mock-key"
+          authHeader: "Authorization"
+          authScheme: "Bearer"
+          # Sent to OpenAI as `dimensions` and validated on response. For the
+          # mock this is 3; for real use MUST match the Azure index vector
+          # field dimension and the ingestion embedding size.
+          dimension: 3
+          timeoutMs: 8000
+          # ----- Real OpenAI (alternative) -----
+          # baseUrl: "https://api.openai.com/v1"
+          # apiKey: "<your-openai-api-key>"
+          # dimension: 1536
+        vectordb:
+          # ----- Fully-mocked (default): the MockServer Azure Search route.
+          # Helper appends /indexes/<indexName>/docs/search?api-version=… -----
+          endpoint: "http://mock-service:1080"
+          indexName: "ai-rag-injector"
+          vectorField: "embedding"
+          textField: "text"
+          apiKey: "mock-key"
+          apiVersion: "2024-07-01"
+          timeoutMs: 8000
+          # ----- Real Azure AI Search (alternative) -----
+          # endpoint: "https://<service>.search.windows.net"
+          # indexName: "ai-rag-injector"
+          # vectorField: "embedding"
+          # textField: "text"
+          # apiKey: "<your-azure-search-admin-or-query-key>"
+          # apiVersion: "2024-07-01"
+        topK: 4
+        # Azure's @search.score is a RERANKED relevance score (BM25 + vector +
+        # optional semantic), NOT bounded cosine similarity — it can exceed 1.
+        # Tune these against real traffic rather than assuming a 0..1 range.
+        similarityThreshold: 0.75
+        minRelevance: 0.0
+        maxContextTokens: 0
+        injectionMode: "system_prepend"
+        citations: true
+        citationField: "source"
+        # Static metadata filters applied to every retrieval as an OData
+        # $filter (logical AND). Each becomes `field eq 'value'`.
+        metadataFilters: []
+        # Identity-aware retrieval: set to an index field (e.g. "tenant") to
+        # scope retrieval to the authenticated caller's client_id/principal.
+        # Requires an upstream auth policy; leave empty to disable.
+        identityFilterField: ""
+        promptExtractor: "openai"
+        failureMode: "fail_open"

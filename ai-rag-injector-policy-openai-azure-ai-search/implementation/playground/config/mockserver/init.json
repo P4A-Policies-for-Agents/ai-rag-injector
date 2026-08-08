@@ -1,0 +1,67 @@
+[
+  {
+    "httpRequest": {
+      "method": "POST",
+      "path": "/v1/embeddings"
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": {
+        "object": "list",
+        "model": "text-embedding-3-small",
+        "data": [
+          { "object": "embedding", "index": 0, "embedding": [0.1, 0.2, 0.3] }
+        ],
+        "usage": { "prompt_tokens": 5, "total_tokens": 5 }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "POST",
+      "path": "/indexes/ai-rag-injector/docs/search"
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": {
+        "value": [
+          {
+            "@search.score": 0.95,
+            "id": "doc-1",
+            "namespace": "local-dev",
+            "text": "The AI RAG Injector policy performs retrieval-augmented generation at the gateway boundary. On the request leg it embeds the caller's latest user turn, retrieves matching chunks, and injects them into the outbound LLM request.",
+            "source": "rag-overview.md"
+          },
+          {
+            "@search.score": 0.88,
+            "id": "doc-2",
+            "namespace": "local-dev",
+            "text": "The Azure AI Search variant queries POST /indexes/{index}/docs/search with a vectorQueries entry and an optional OData filter. The response leg is never touched, so token streaming is unaffected.",
+            "source": "azure-variant.md"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": {
+        "id": "chatcmpl-playground",
+        "object": "chat.completion",
+        "model": "gpt-4o-mini",
+        "choices": [
+          { "index": 0, "message": { "role": "assistant", "content": "Hello from the mock LLM!" }, "finish_reason": "stop" }
+        ],
+        "usage": { "prompt_tokens": 5, "completion_tokens": 6, "total_tokens": 11 }
+      }
+    }
+  }
+]

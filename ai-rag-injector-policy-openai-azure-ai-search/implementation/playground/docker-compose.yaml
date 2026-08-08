@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Salesforce, Inc.
+version: "3.3"
+
+services:
+  local-flex:
+    image: mulesoft/flex-gateway:1.11.0
+    ports:
+      - "8185:8185"
+    volumes:
+      - ./config:/usr/local/share/mulesoft/flex-gateway/conf.d/
+    depends_on:
+      - mock-service
+
+  # Azure AI Search ships NO local emulator, so — unlike the Qdrant and
+  # Pinecone playgrounds, which run a real (emulated) vector store — this
+  # MockServer stands in for ALL THREE upstream surfaces:
+  #   - the OpenAI-compatible Embeddings endpoint (POST /v1/embeddings),
+  #   - the Azure AI Search REST surface
+  #     (POST /indexes/ai-rag-injector/docs/search), pre-seeded with two
+  #     sample chunks in config/mockserver/init.json,
+  #   - the upstream LLM (POST /v1/chat/completions).
+  # This keeps the playground fully offline. Point the vectordb.endpoint at a
+  # real Azure AI Search service (and the embedder/upstream at real OpenAI) to
+  # run against live infrastructure — see config/api.example.yaml.
+  mock-service:
+    image: mockserver/mockserver:latest
+    ports:
+      - "8080:1080"
+    volumes:
+      - ./config/mockserver:/config
+    environment:
+      - MOCKSERVER_INITIALIZATION_JSON_PATH=/config/init.json
+      - MOCKSERVER_SERVER_PORT=1080
