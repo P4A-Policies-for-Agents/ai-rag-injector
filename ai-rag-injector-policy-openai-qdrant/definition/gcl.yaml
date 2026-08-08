@@ -75,7 +75,7 @@ spec:
         textField:
           type: string
           title: Chunk Text Field
-          description: Payload field holding the chunk's retrievable text. Read into the injected context block.
+          description: Payload field holding the chunk's retrievable text. Read into the injected context block. Defaults to `text`.
           default: text
         apiKey:
           type: string
