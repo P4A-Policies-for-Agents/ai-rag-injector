@@ -54,17 +54,42 @@ fi
 
 echo "==> Target: $QDRANT_URL/collections/$COLLECTION (dimension=$DIMENSION)"
 
-# 1. Create collection if missing.
-status=$(curl -sS -o /dev/null -w '%{http_code}' \
-  "$QDRANT_URL/collections/$COLLECTION" "${auth[@]}")
+# Wrapper: run a curl, set REQ_CODE to the HTTP status, and abort on an
+# unexpected response so an auth failure (401/403) or a bad request can't
+# masquerade as success. Pass the codes that are OK for this call as extra
+# args; any other code (and always 401/403) aborts with the response body.
+# REQ_CODE is set on the caller's shell (req is NOT run in $(...)) so its abort
+# reliably kills the whole script rather than just a command-substitution
+# subshell.
+tmp_body="$(mktemp)"
+trap 'rm -f "$tmp_body"' EXIT
+REQ_CODE=""
+req() {  # req <METHOD> <url> <ok-code...> -- [curl args…]   sets REQ_CODE
+  local method="$1" url="$2"; shift 2
+  local ok=() arg
+  while [[ $# -gt 0 && "$1" != "--" ]]; do ok+=("$1"); shift; done
+  [[ "${1:-}" == "--" ]] && shift
+  REQ_CODE=$(curl -sS -o "$tmp_body" -w '%{http_code}' -X "$method" "$url" "${auth[@]}" "$@")
+  for arg in "${ok[@]}"; do [[ "$REQ_CODE" == "$arg" ]] && return 0; done
+  echo "ERROR: $method $url returned HTTP $REQ_CODE:" >&2
+  cat "$tmp_body" >&2; echo >&2
+  if [[ "$REQ_CODE" == "401" || "$REQ_CODE" == "403" ]]; then
+    echo "  (auth failure — check QDRANT_API_KEY is scoped to THIS cluster)" >&2
+  fi
+  exit 1
+}
 
-if [[ "$status" == "200" ]]; then
+# 1. Create collection if missing. 200 => exists; 404 => create; 401/403 or any
+#    other status aborts via req() rather than silently falling through to a
+#    doomed create.
+req GET "$QDRANT_URL/collections/$COLLECTION" 200 404 --
+if [[ "$REQ_CODE" == "200" ]]; then
   echo "    collection already exists — skipping create"
 else
-  echo "    creating collection (GET returned $status)"
-  curl -sS -X PUT "$QDRANT_URL/collections/$COLLECTION" \
-    "${auth[@]}" -H 'Content-Type: application/json' \
-    -d "{\"vectors\":{\"size\":$DIMENSION,\"distance\":\"Cosine\"}}" >/dev/null
+  echo "    collection not found — creating (Cosine, size=$DIMENSION)"
+  req PUT "$QDRANT_URL/collections/$COLLECTION" 200 -- \
+    -H 'Content-Type: application/json' \
+    -d "{\"vectors\":{\"size\":$DIMENSION,\"distance\":\"Cosine\"}}"
 fi
 
 # 2. Create the payload indexes the policy filters on. PUT is idempotent.
@@ -73,9 +98,9 @@ fi
 #    this is safe to run against a pre-populated collection too.
 for field in namespace $INDEX_FIELDS; do
   echo "==> Ensuring payload index on \"$field\" (keyword)"
-  curl -sS -X PUT "$QDRANT_URL/collections/$COLLECTION/index" \
-    "${auth[@]}" -H 'Content-Type: application/json' \
-    -d "{\"field_name\":\"$field\",\"field_schema\":\"keyword\"}" >/dev/null
+  req PUT "$QDRANT_URL/collections/$COLLECTION/index" 200 -- \
+    -H 'Content-Type: application/json' \
+    -d "{\"field_name\":\"$field\",\"field_schema\":\"keyword\"}"
 done
 
 echo "==> Structure ready. Verify payload indexes:"

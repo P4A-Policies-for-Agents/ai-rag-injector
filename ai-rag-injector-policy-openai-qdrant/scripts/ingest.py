@@ -23,6 +23,11 @@ Any keys other than `id`/`text` become Qdrant payload fields verbatim, so you
 can carry whatever you filter on. `namespace` is added automatically from
 --namespace (a per-doc `namespace` key overrides it).
 
+Qdrant point ids must be an unsigned integer or a UUID. Integer and valid-UUID
+`id`s pass through unchanged; any other string `id` is mapped to a deterministic
+UUIDv5 (so re-ingesting the same id overwrites rather than duplicates), and the
+original string is preserved in the payload as `doc_id`.
+
 Usage (real OpenAI + Qdrant Cloud):
     OPENAI_API_KEY=sk-... QDRANT_API_KEY=... \
     python3 ingest.py \
@@ -45,14 +50,32 @@ import os
 import sys
 import urllib.error
 import urllib.request
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESERVED = {"id", "text"}
+# Stable namespace for deriving UUIDv5 point ids from arbitrary string ids.
+POINT_ID_NS = uuid.UUID("6ba7b811-9dad-11d1-80b4-00c04fd430c8")  # RFC 4122 URL namespace
 
 
-def http_json(url, payload, headers, timeout):
+def point_id(raw):
+    """Qdrant point ids must be an unsigned int or a UUID. Pass ints and valid
+    UUID strings through untouched; map any other string to a deterministic
+    UUIDv5 so re-ingesting the same doc id overwrites (idempotent) rather than
+    creating a duplicate. The original id is preserved in the payload as
+    `doc_id`."""
+    if isinstance(raw, int):
+        return raw
+    s = str(raw)
+    try:
+        return str(uuid.UUID(s))
+    except ValueError:
+        return str(uuid.uuid5(POINT_ID_NS, s))
+
+
+def http_json(url, payload, headers, timeout, method="POST"):
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
@@ -115,15 +138,19 @@ def main():
     for i, doc in enumerate(docs):
         if "text" not in doc:
             sys.exit(f"ERROR: doc #{i} has no 'text' field")
+        raw_id = doc.get("id", i + 1)
         payload = {k: v for k, v in doc.items() if k not in RESERVED}
         payload.setdefault("namespace", args.namespace)
         payload[args.text_field] = doc["text"]
+        # Preserve the human-readable id — Qdrant only accepts int/UUID ids, so
+        # point_id() may rewrite a string id to a deterministic UUID.
+        payload.setdefault("doc_id", str(raw_id))
         points.append({
-            "id": doc.get("id", i + 1),
+            "id": point_id(raw_id),
             "vector": embed(doc["text"], args, embed_key),
             "payload": payload,
         })
-        print(f"    [{i + 1}/{len(docs)}] {doc.get('id', i + 1)}")
+        print(f"    [{i + 1}/{len(docs)}] {raw_id}")
 
     qdrant_headers = {"Content-Type": "application/json"}
     if qdrant_key:
@@ -131,7 +158,9 @@ def main():
     url = f"{args.qdrant_url.rstrip('/')}/collections/{args.collection}/points?wait=true"
     print(f"==> Upserting {len(points)} points into {args.collection} "
           f"(namespace {args.namespace})")
-    http_json(url, {"points": points}, qdrant_headers, args.timeout)
+    # Qdrant upsert is PUT; POST on this path is the batch update-vectors API
+    # (which expects an `ids` field and reports a misleading parse error).
+    http_json(url, {"points": points}, qdrant_headers, args.timeout, method="PUT")
     print("==> Done. Send a chat request through the gateway and look for x-rag-injected: true.")
 
 
