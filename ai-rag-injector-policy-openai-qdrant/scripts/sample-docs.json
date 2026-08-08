@@ -1,0 +1,50 @@
+[
+  {
+    "id": "pdk-overview",
+    "text": "MuleSoft Omni Gateway (formerly Flex Gateway) policies are WebAssembly modules built with the Policy Development Kit (PDK) in Rust. A policy runs inside the gateway on the request and/or response leg of an API instance.",
+    "source": "pdk-overview.md",
+    "tenant": "acme",
+    "lang": "en",
+    "status": "published"
+  },
+  {
+    "id": "rag-injector-what",
+    "text": "The AI RAG Injector performs retrieval-augmented generation at the gateway boundary. On the request leg it embeds the caller's latest user turn, retrieves the most relevant document chunks from a vector store, assembles a context block, and injects it into the outbound LLM request.",
+    "source": "rag-injector-how-to.md",
+    "tenant": "acme",
+    "lang": "en",
+    "status": "published"
+  },
+  {
+    "id": "rag-injector-streaming",
+    "text": "The AI RAG Injector retrieves context on the request leg and never touches the response, so token streaming back to the client is completely unaffected. There is no on_response filter in this policy family.",
+    "source": "rag-injector-how-to.md",
+    "tenant": "acme",
+    "lang": "en",
+    "status": "published"
+  },
+  {
+    "id": "rag-injector-gating",
+    "text": "Relevance gating uses a per-chunk similarityThreshold floor plus a whole-set minRelevance gate that injects nothing when even the best chunk is weak, so irrelevant context never pollutes the prompt. A token budget caps the injected block.",
+    "source": "rag-injector-config.md",
+    "tenant": "acme",
+    "lang": "en",
+    "status": "published"
+  },
+  {
+    "id": "rag-injector-namespace",
+    "text": "Every retrieval is filtered by a namespace payload field so tenants and routes never share documents. Identity-aware retrieval can additionally fold the authenticated caller's client_id into the filter for per-tenant isolation.",
+    "source": "rag-injector-security.md",
+    "tenant": "globex",
+    "lang": "en",
+    "status": "published"
+  },
+  {
+    "id": "rag-injector-draft-note",
+    "text": "This is an internal draft note about an unreleased feature and should not surface in production retrieval. Use metadataFilters on status to exclude it.",
+    "source": "internal-draft.md",
+    "tenant": "acme",
+    "lang": "en",
+    "status": "draft"
+  }
+]
