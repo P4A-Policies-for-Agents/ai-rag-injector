@@ -4,5 +4,5 @@
   "assetId": "ai-rag-injector-policy-openai-qdrant",
   "version": "1.0.0",
   "name": "AI RAG Injector Policy (OpenAI + Qdrant)",
-  "description": "Gateway-side Retrieval-Augmented Generation for LLM traffic. OpenAI-compatible embedder + Qdrant (OSS / self-hosted or Qdrant Cloud) vector store. Embeds the caller's latest user turn, retrieves relevant document chunks, and injects an assembled context block into the outbound LLM request — request leg only, so streaming is untouched."
+  "description": "Gateway-side RAG for LLM traffic. OpenAI-compatible embedder + Qdrant vector store. Embeds the latest user turn, retrieves relevant chunks, and injects a context block into the outbound LLM request — request leg only, so streaming is untouched."
 }
